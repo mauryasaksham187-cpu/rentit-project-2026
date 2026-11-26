@@ -1,8 +1,3 @@
 {
-  "crons": [
-    {
-      "path": "/api/cron/expire-bookings",
-      "schedule": "*/5 * * * *"
-    }
-  ]
+  "crons": []
 }
