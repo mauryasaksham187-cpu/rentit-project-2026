@@ -42,6 +42,7 @@ import {
   getOwnerBookings,
   updateBookingStatus,
 } from '@/lib/supabase/bookings';
+import { isBookingPaymentCaptured } from '@/lib/bookings/transitions';
 import Badge from '@/components/ui/Badge';
 import BookingChatDrawer from '@/components/booking/BookingChatDrawer';
 
@@ -69,19 +70,13 @@ function formatHumanDate(dateStr) {
   }
 }
 
-// Booking status configs
+// Booking status configs (aligned with deployed 001-006 schema)
 const bookingStatusConfig = {
   pending: {
     label: 'Pending Host Approval',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
     dotClass: 'bg-amber-500',
     icon: Clock,
-  },
-  awaiting_payment: {
-    label: 'Awaiting Renter Payment',
-    badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
-    dotClass: 'bg-orange-500',
-    icon: IndianRupee,
   },
   confirmed: {
     label: 'Confirmed • Awaiting Handover',
@@ -274,12 +269,14 @@ function MyListingsContent() {
 
   // ── Owner Booking Actions ──
 
-  // Accept pending booking -> moves to awaiting_payment (30-min payment hold)
+  // Accept pending booking -> moves to confirmed (payment capture remains tracked separately)
   const handleAcceptBooking = async (bookingId) => {
     setBookingActionLoadingId(bookingId);
     try {
-      await updateBookingStatus(bookingId, 'awaiting_payment');
-      setActionSuccessMsg('Booking accepted! The renter now has 30 minutes to complete payment.');
+      await updateBookingStatus(bookingId, 'confirmed');
+      setActionSuccessMsg(
+        'Booking request confirmed! Payment capture remains tracked separately until settled.'
+      );
       setTimeout(() => setActionSuccessMsg(null), 5000);
       await fetchOwnerBookings();
     } catch (err) {
@@ -367,7 +364,6 @@ function MyListingsContent() {
   const bookingCounts = {
     all: bookings.length,
     pending: bookings.filter((b) => b.status === 'pending').length,
-    awaiting_payment: bookings.filter((b) => b.status === 'awaiting_payment').length,
     confirmed: bookings.filter((b) => b.status === 'confirmed').length,
     active: bookings.filter((b) => b.status === 'active').length,
     completed: bookings.filter((b) => b.status === 'completed').length,
@@ -878,18 +874,6 @@ function MyListingsContent() {
 
             <button
               type="button"
-              onClick={() => setActiveBookingFilter('awaiting_payment')}
-              className={`rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
-                activeBookingFilter === 'awaiting_payment'
-                  ? 'bg-orange-600 text-white shadow-2xs'
-                  : 'border border-[#F4DDD0] bg-white text-[#5C4D44] hover:bg-orange-50'
-              }`}
-            >
-              Awaiting Payment ({bookingCounts.awaiting_payment})
-            </button>
-
-            <button
-              type="button"
               onClick={() => setActiveBookingFilter('confirmed')}
               className={`rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
                 activeBookingFilter === 'confirmed'
@@ -1120,6 +1104,22 @@ function MyListingsContent() {
                           <span className="text-[10px] text-stone-400 block lg:text-right">
                             Deposit Held: ₹{Number(b.security_deposit).toLocaleString('en-IN')}
                           </span>
+                          <div className="mt-1.5 flex lg:justify-end">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                isBookingPaymentCaptured(b)
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : 'border-amber-200 bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              <IndianRupee className="h-2.5 w-2.5" />
+                              <span>
+                                {isBookingPaymentCaptured(b)
+                                  ? 'Payment Captured'
+                                  : 'Payment Unpaid / Pending'}
+                              </span>
+                            </span>
+                          </div>
                         </div>
 
                         {/* Lifecycle State Actions */}
@@ -1151,14 +1151,6 @@ function MyListingsContent() {
                                 Decline
                               </button>
                             </>
-                          )}
-
-                          {/* 1b. Status: AWAITING_PAYMENT */}
-                          {b.status === 'awaiting_payment' && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-[11px] font-bold text-orange-800">
-                              <Clock className="h-3 w-3 text-orange-600" />
-                              <span>Waiting for Renter Payment</span>
-                            </span>
                           )}
 
                           {/* 2. Status: CONFIRMED */}

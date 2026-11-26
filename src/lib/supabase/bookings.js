@@ -1,4 +1,19 @@
 import { createClient } from '@/lib/supabase/client';
+import {
+  DEPLOYED_BOOKING_TRANSITIONS,
+  ALLOWED_CLIENT_TARGET_STATUSES,
+  isAllowedBookingTransition,
+  assertAllowedTargetBookingStatus,
+  isBookingPaymentCaptured,
+} from '@/lib/bookings/transitions';
+
+export {
+  DEPLOYED_BOOKING_TRANSITIONS,
+  ALLOWED_CLIENT_TARGET_STATUSES,
+  isAllowedBookingTransition,
+  assertAllowedTargetBookingStatus,
+  isBookingPaymentCaptured,
+};
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -303,13 +318,12 @@ export async function getOwnerBookings() {
 /**
  * Updates a booking's status through the database state machine.
  * 
- * SUPPORTED TRANSITIONS (Enforced by PostgreSQL trigger 'trg_booking_transitions'):
- * 1. Owner accepts: newStatus = 'awaiting_payment' (30-min payment hold window)
- * 2. Owner/Backend confirms: ONLY via verified Razorpay payment capture (awaiting_payment -> confirmed)
- * 3. Owner rejects: newStatus = 'cancelled', reasonOrNotes = 'Reason for host rejection'
- * 4. Renter cancels: newStatus = 'cancelled', reasonOrNotes = 'Reason for cancellation'
- * 5. Owner handovers gear: newStatus = 'active', reasonOrNotes = 'Optional handover notes'
- * 6. Owner completes return: newStatus = 'completed', reasonOrNotes = 'Optional return inspection notes'
+ * SUPPORTED TRANSITIONS (Enforced by PostgreSQL trigger 'enforce_booking_transitions' in 001-006):
+ * 1. Owner accepts: newStatus = 'confirmed' (pending -> confirmed; does NOT mark payment captured)
+ * 2. Owner rejects: newStatus = 'cancelled', reasonOrNotes = 'Reason for host rejection'
+ * 3. Renter cancels: newStatus = 'cancelled', reasonOrNotes = 'Reason for cancellation'
+ * 4. Owner handovers gear: newStatus = 'active', reasonOrNotes = 'Optional handover notes'
+ * 5. Owner completes return: newStatus = 'completed', reasonOrNotes = 'Optional return inspection notes'
  */
 export async function updateBookingStatus(bookingId, newStatus, reasonOrNotes = '') {
   const supabase = createClient();
@@ -326,6 +340,8 @@ export async function updateBookingStatus(bookingId, newStatus, reasonOrNotes = 
   if (!bookingId) {
     throw new Error('Booking ID is required.');
   }
+
+  assertAllowedTargetBookingStatus(newStatus);
 
   const cleanNotes = (reasonOrNotes || '').trim();
 

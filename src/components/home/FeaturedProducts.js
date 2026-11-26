@@ -149,11 +149,10 @@ export default function FeaturedProducts() {
               key={tab.value}
               type="button"
               onClick={() => handleTabSelect(tab.value)}
-              className={`rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                selectedTab === tab.value
+              className={`rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${selectedTab === tab.value
                   ? 'bg-[#E07A5F] text-white shadow-xs'
                   : 'border border-[#F4DDD0] bg-white text-[#5C4D44] hover:border-stone-300 hover:bg-stone-50'
-              }`}
+                }`}
             >
               {tab.label}
             </button>
@@ -212,7 +211,7 @@ export default function FeaturedProducts() {
                 key={idx}
                 className="rounded-2xl border border-[#F4DDD0]/80 bg-white p-3 shadow-2xs animate-pulse"
               >
-                <div className="aspect-[4/3] w-full rounded-xl bg-stone-100" />
+                <div className="aspect-4/3 w-full rounded-xl bg-stone-100" />
                 <div className="pt-3 pb-1 px-1 space-y-2.5">
                   <div className="h-3 w-1/2 rounded bg-stone-100" />
                   <div className="h-4 w-3/4 rounded bg-stone-200" />

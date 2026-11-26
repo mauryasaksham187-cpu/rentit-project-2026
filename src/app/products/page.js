@@ -216,11 +216,10 @@ function ProductsContent() {
           <div className="flex items-center gap-6 overflow-x-auto scrollbar-none pb-1">
             <button
               onClick={() => handleCategorySelect('all')}
-              className={`flex flex-col items-center gap-1.5 pb-2 transition-all cursor-pointer shrink-0 border-b-2 text-xs font-semibold ${
-                selectedCategory === 'all'
+              className={`flex flex-col items-center gap-1.5 pb-2 transition-all cursor-pointer shrink-0 border-b-2 text-xs font-semibold ${selectedCategory === 'all'
                   ? 'border-[#E07A5F] text-[#E07A5F]'
                   : 'border-transparent text-stone-500 hover:text-stone-900 hover:border-stone-300'
-              }`}
+                }`}
             >
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-stone-100">
                 <span className="font-bold text-xs">All</span>
@@ -232,15 +231,13 @@ function ProductsContent() {
               <button
                 key={cat.slug}
                 onClick={() => handleCategorySelect(cat.slug)}
-                className={`flex flex-col items-center gap-1.5 pb-2 transition-all cursor-pointer shrink-0 border-b-2 text-xs font-semibold ${
-                  selectedCategory === cat.slug
+                className={`flex flex-col items-center gap-1.5 pb-2 transition-all cursor-pointer shrink-0 border-b-2 text-xs font-semibold ${selectedCategory === cat.slug
                     ? 'border-[#E07A5F] text-[#E07A5F]'
                     : 'border-transparent text-stone-500 hover:text-stone-900 hover:border-stone-300'
-                }`}
+                  }`}
               >
-                <div className={`flex h-7 w-7 items-center justify-center rounded-lg ${
-                  selectedCategory === cat.slug ? 'bg-[#FAF2EC] text-[#E07A5F]' : 'text-stone-500'
-                }`}>
+                <div className={`flex h-7 w-7 items-center justify-center rounded-lg ${selectedCategory === cat.slug ? 'bg-[#FAF2EC] text-[#E07A5F]' : 'text-stone-500'
+                  }`}>
                   <CategoryIcon name={cat.icon} className="h-4 w-4" />
                 </div>
                 <span className="whitespace-nowrap">{cat.name}</span>
@@ -511,7 +508,7 @@ function ProductsContent() {
                     key={idx}
                     className="rounded-2xl border border-[#F4DDD0]/80 bg-white p-3 shadow-2xs animate-pulse"
                   >
-                    <div className="aspect-[4/3] w-full rounded-xl bg-stone-100" />
+                    <div className="aspect-4/3 w-full rounded-xl bg-stone-100" />
                     <div className="pt-3 pb-1 px-1 space-y-2.5">
                       <div className="h-3 w-1/2 rounded bg-stone-100" />
                       <div className="h-4 w-3/4 rounded bg-stone-200" />

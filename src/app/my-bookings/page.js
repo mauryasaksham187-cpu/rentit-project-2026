@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getRenterBookings, updateBookingStatus } from '@/lib/supabase/bookings';
+import { isBookingPaymentCaptured } from '@/lib/bookings/transitions';
 import Badge from '@/components/ui/Badge';
 import BookingChatDrawer from '@/components/booking/BookingChatDrawer';
 
@@ -56,7 +57,7 @@ function formatHumanDate(dateStr) {
   }
 }
 
-// Status configuration for badges and styling
+// Status configuration for badges and styling (aligned with deployed 001-006 schema)
 const statusConfig = {
   pending: {
     label: 'Pending Host Approval',
@@ -64,14 +65,8 @@ const statusConfig = {
     dotClass: 'bg-amber-500',
     icon: Clock,
   },
-  awaiting_payment: {
-    label: 'Payment Required',
-    badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
-    dotClass: 'bg-orange-500',
-    icon: IndianRupee,
-  },
   confirmed: {
-    label: 'Confirmed • Ready',
+    label: 'Confirmed by Host',
     badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
     dotClass: 'bg-blue-500',
     icon: CheckCircle2,
@@ -125,16 +120,6 @@ function MyBookingsContent() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState(null);
   const [actionSuccessMsg, setActionSuccessMsg] = useState(null);
-  const [payingBookingId, setPayingBookingId] = useState(null);
-  const [currentTimeMs, setCurrentTimeMs] = useState(() => Date.now());
-
-  // Periodically tick current timestamp for awaiting_payment expiry display cleanly
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTimeMs(Date.now());
-    }, 30000);
-    return () => clearInterval(timer);
-  }, []);
 
   // 1. Session Verification
   useEffect(() => {
@@ -199,96 +184,6 @@ function MyBookingsContent() {
     }
   };
 
-  // Handle Razorpay Checkout Payment Flow
-  const loadRazorpayScript = () =>
-    new Promise((resolve) => {
-      if (typeof window !== 'undefined' && window.Razorpay) {
-        resolve(true);
-        return;
-      }
-      const script = document.createElement('script');
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      script.async = true;
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
-      document.body.appendChild(script);
-    });
-
-  const handlePayNow = async (booking) => {
-    setPayingBookingId(booking.id);
-    setError(null);
-    try {
-      const loaded = await loadRazorpayScript();
-      if (!loaded) {
-        throw new Error('Could not load Razorpay Checkout SDK. Please check your connection.');
-      }
-
-      const orderRes = await fetch('/api/payments/create-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId: booking.id }),
-      });
-      const orderData = await orderRes.json();
-      if (!orderRes.ok) {
-        throw new Error(orderData.error || 'Could not initiate Razorpay order.');
-      }
-
-      const rzp = new window.Razorpay({
-        key: orderData.keyId,
-        amount: orderData.amountPaise,
-        currency: orderData.currency || 'INR',
-        name: 'RentIt',
-        description: `Booking ${orderData.bookingNumber || booking.booking_number}`,
-        order_id: orderData.orderId,
-        prefill: {
-          email: user?.email || undefined,
-        },
-        handler: async (response) => {
-          try {
-            const verifyRes = await fetch('/api/payments/verify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              }),
-            });
-            const verifyData = await verifyRes.json();
-            if (!verifyRes.ok) {
-              throw new Error(verifyData.error || 'Payment verification pending webhook confirmation.');
-            }
-            if (verifyData?.status === 'late_capture_conflict') {
-              setError('Your payment arrived after the hold expired. An automatic full refund has been queued.');
-            } else {
-              setActionSuccessMsg('Payment verified cleanly! Your booking is now confirmed.');
-              setTimeout(() => setActionSuccessMsg(null), 5000);
-            }
-            await fetchBookings();
-          } catch (verifyErr) {
-            setError(verifyErr.message || 'Verification failed.');
-          } finally {
-            setPayingBookingId(null);
-          }
-        },
-        modal: {
-          ondismiss: () => setPayingBookingId(null),
-        },
-        theme: { color: '#E07A5F' },
-      });
-
-      rzp.on('payment.failed', (resp) => {
-        setError(resp?.error?.description || 'Payment failed. Please retry.');
-        setPayingBookingId(null);
-      });
-
-      rzp.open();
-    } catch (err) {
-      setError(err.message || 'Unable to start payment.');
-      setPayingBookingId(null);
-    }
-  };
-
   // Handle Cancellation Submission
   const handleConfirmCancel = async () => {
     if (!cancellingBooking) return;
@@ -326,7 +221,6 @@ function MyBookingsContent() {
   const counts = {
     all: bookings.length,
     pending: bookings.filter((b) => b.status === 'pending').length,
-    awaiting_payment: bookings.filter((b) => b.status === 'awaiting_payment').length,
     confirmed: bookings.filter((b) => b.status === 'confirmed').length,
     active: bookings.filter((b) => b.status === 'active').length,
     completed: bookings.filter((b) => b.status === 'completed').length,
@@ -481,18 +375,6 @@ function MyBookingsContent() {
 
           <button
             type="button"
-            onClick={() => setActiveFilter('awaiting_payment')}
-            className={`rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
-              activeFilter === 'awaiting_payment'
-                ? 'bg-orange-600 text-white shadow-2xs'
-                : 'border border-[#F4DDD0] bg-white text-[#5C4D44] hover:bg-orange-50'
-            }`}
-          >
-            Pay Now ({counts.awaiting_payment})
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveFilter('confirmed')}
             className={`rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
               activeFilter === 'confirmed'
@@ -612,13 +494,8 @@ function MyBookingsContent() {
               const owner = b.owner;
               const canCancel =
                 b.status === 'pending' ||
-                b.status === 'awaiting_payment' ||
                 b.status === 'confirmed';
-              const isPaymentExpired =
-                b.payment_expires_at && new Date(b.payment_expires_at).getTime() <= currentTimeMs;
-              const hasConflictRefund = Array.isArray(b.payments)
-                ? b.payments.some((p) => p.allocation_status === 'conflict_refund_pending')
-                : false;
+              const isPaymentCaptured = isBookingPaymentCaptured(b);
 
               return (
                 <div
@@ -759,26 +636,24 @@ function MyBookingsContent() {
                         <span className="text-[10px] text-stone-400 block lg:text-right">
                           Deposit: ₹{Number(b.security_deposit).toLocaleString('en-IN')} (Refundable)
                         </span>
+                        <div className="mt-1.5 flex lg:justify-end">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              isPaymentCaptured
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-amber-200 bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            <IndianRupee className="h-2.5 w-2.5" />
+                            <span>
+                              {isPaymentCaptured ? 'Payment Captured' : 'Payment Unpaid / Pending'}
+                            </span>
+                          </span>
+                        </div>
                       </div>
 
                       {/* Action buttons */}
                       <div className="mt-4 flex flex-wrap items-center gap-2 w-full lg:w-auto">
-                        {b.status === 'awaiting_payment' && !isPaymentExpired && (
-                          <button
-                            type="button"
-                            disabled={payingBookingId === b.id}
-                            onClick={() => handlePayNow(b)}
-                            className="flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
-                          >
-                            {payingBookingId === b.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <IndianRupee className="h-3.5 w-3.5" />
-                            )}
-                            <span>Pay ₹{Number(b.total_amount).toLocaleString('en-IN')}</span>
-                          </button>
-                        )}
-
                         <button
                           type="button"
                           onClick={() => setChatBooking(b)}
@@ -814,25 +689,12 @@ function MyBookingsContent() {
                   </div>
 
                   {/* Operational Notes / Cancellation reason banner */}
-                  {b.status === 'awaiting_payment' && (
-                    <div className="mt-4 pt-3 border-t border-stone-100 text-xs text-orange-800 flex items-center justify-between gap-2 bg-orange-50/70 p-2.5 rounded-xl">
-                      <div className="flex items-center gap-2">
-                        <Clock className="h-4 w-4 text-orange-600 shrink-0" />
-                        <span>
-                          {isPaymentExpired
-                            ? 'Payment window has expired. This reservation hold will be released shortly.'
-                            : b.payment_expires_at
-                              ? `Host accepted! Complete Razorpay payment before ${new Date(b.payment_expires_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} to confirm booking.`
-                              : 'Host accepted! Complete Razorpay payment to confirm booking.'}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {hasConflictRefund && (
-                    <div className="mt-3 text-xs text-amber-800 flex items-center gap-2 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
-                      <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
-                      <span>Late payment detected after hold expiry — automatic full refund is queued.</span>
+                  {b.status === 'confirmed' && !isPaymentCaptured && (
+                    <div className="mt-4 pt-3 border-t border-stone-100 text-xs text-blue-900 flex items-center gap-2 bg-blue-50/70 p-2.5 rounded-xl">
+                      <Info className="h-4 w-4 text-blue-600 shrink-0" />
+                      <span>
+                        Host confirmed your rental dates. Online payment has not been captured yet — coordinate handover details with your host in chat.
+                      </span>
                     </div>
                   )}
 
@@ -1054,7 +916,6 @@ function MyBookingsContent() {
               </button>
 
               {(selectedBooking.status === 'pending' ||
-                selectedBooking.status === 'awaiting_payment' ||
                 selectedBooking.status === 'confirmed') && (
                 <button
                   type="button"

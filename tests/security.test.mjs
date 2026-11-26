@@ -26,6 +26,14 @@ import {
   PaymentWorkflowError,
 } from '../src/lib/payments/service.js';
 
+import {
+  DEPLOYED_BOOKING_TRANSITIONS,
+  ALLOWED_CLIENT_TARGET_STATUSES,
+  isAllowedBookingTransition,
+  assertAllowedTargetBookingStatus,
+  isBookingPaymentCaptured,
+} from '../src/lib/bookings/transitions.js';
+
 const WEBHOOK_SECRET = 'whsec_test_rentit_987654321';
 const KEY_SECRET = 'rzp_test_secret_123456789';
 
@@ -1192,4 +1200,81 @@ test('Renter and owner dashboard queries do not select unmigrated 007 columns ag
     .replace(/\/\/.*$/gm, '');
   assert.equal(codeWithoutComments.includes('allocation_status'), false);
   assert.equal(codeWithoutComments.includes('payment_expires_at'), false);
+});
+
+test('Pre-007 booking transitions allow pending -> confirmed/cancelled, reject awaiting_payment, and separate payment capture', () => {
+  // 1. Deployed 001-006 trigger transition matrix
+  assert.deepEqual(DEPLOYED_BOOKING_TRANSITIONS.pending, ['confirmed', 'cancelled']);
+  assert.deepEqual(DEPLOYED_BOOKING_TRANSITIONS.confirmed, ['active', 'cancelled']);
+  assert.deepEqual(DEPLOYED_BOOKING_TRANSITIONS.active, ['completed', 'disputed']);
+  assert.deepEqual(DEPLOYED_BOOKING_TRANSITIONS.completed, []);
+  assert.deepEqual(DEPLOYED_BOOKING_TRANSITIONS.cancelled, []);
+  assert.deepEqual(DEPLOYED_BOOKING_TRANSITIONS.disputed, []);
+
+  assert.equal(isAllowedBookingTransition('pending', 'confirmed'), true);
+  assert.equal(isAllowedBookingTransition('pending', 'cancelled'), true);
+  assert.equal(isAllowedBookingTransition('pending', 'awaiting_payment'), false);
+  assert.equal(isAllowedBookingTransition('pending', 'active'), false);
+  assert.equal(isAllowedBookingTransition('confirmed', 'active'), true);
+  assert.equal(isAllowedBookingTransition('confirmed', 'cancelled'), true);
+  assert.equal(isAllowedBookingTransition('active', 'completed'), true);
+  assert.equal(isAllowedBookingTransition('active', 'disputed'), true);
+  assert.equal(isAllowedBookingTransition('completed', 'cancelled'), false);
+
+  // 2. Client target validation explicitly rejects awaiting_payment before DB call
+  assert.equal(ALLOWED_CLIENT_TARGET_STATUSES.includes('awaiting_payment'), false);
+  assert.equal(assertAllowedTargetBookingStatus('confirmed'), 'confirmed');
+  assert.equal(assertAllowedTargetBookingStatus('cancelled'), 'cancelled');
+  assert.equal(assertAllowedTargetBookingStatus('active'), 'active');
+  assert.equal(assertAllowedTargetBookingStatus('completed'), 'completed');
+  assert.throws(
+    () => assertAllowedTargetBookingStatus('awaiting_payment'),
+    /pending bookings to transition to confirmed or cancelled/i
+  );
+
+  // 3. Booking confirmation does NOT mark payment as captured
+  assert.equal(isBookingPaymentCaptured({ status: 'confirmed', payments: [] }), false);
+  assert.equal(
+    isBookingPaymentCaptured({ status: 'confirmed', payments: [{ status: 'pending' }] }),
+    false
+  );
+  assert.equal(
+    isBookingPaymentCaptured({ status: 'confirmed', payments: [{ status: 'failed' }] }),
+    false
+  );
+  assert.equal(
+    isBookingPaymentCaptured({ status: 'confirmed', payments: [{ status: 'captured' }] }),
+    true
+  );
+
+  // 4. Static regression check: dashboards & bookings helper never transition to awaiting_payment
+  const bookingsHelper = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/lib/supabase/bookings.js'),
+    'utf8'
+  );
+  const myListingsPage = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/app/my-listings/page.js'),
+    'utf8'
+  );
+  const myBookingsPage = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/app/my-bookings/page.js'),
+    'utf8'
+  );
+
+  for (const [label, src] of [
+    ['bookings.js', bookingsHelper],
+    ['my-listings/page.js', myListingsPage],
+    ['my-bookings/page.js', myBookingsPage],
+  ]) {
+    assert.equal(
+      /updateBookingStatus\([^)]*['"]awaiting_payment['"]/.test(src),
+      false,
+      `${label} must not call updateBookingStatus with awaiting_payment`
+    );
+  }
+  assert.equal(
+    /updateBookingStatus\(bookingId,\s*['"]confirmed['"]\)/.test(myListingsPage),
+    true,
+    'Owner acceptance must transition pending -> confirmed'
+  );
 });
