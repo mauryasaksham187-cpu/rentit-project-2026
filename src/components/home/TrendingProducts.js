@@ -1,14 +1,13 @@
 import Link from 'next/link';
-import { Flame, ArrowRight, Zap } from 'lucide-react';
+import { Flame, ArrowRight, Zap, PackageOpen, PlusCircle } from 'lucide-react';
 import ProductGrid from '@/components/product/ProductGrid';
-import { sampleProducts } from '@/constants/products';
 import { getPublicListings } from '@/lib/supabase/marketplace';
 
 export default async function TrendingProducts() {
   const allListings = await getPublicListings();
-  const trending = (allListings && allListings.length > 0)
+  const trending = Array.isArray(allListings)
     ? allListings.filter((p) => p.trending).slice(0, 4)
-    : sampleProducts.filter((p) => p.trending).slice(0, 4);
+    : [];
 
   return (
     <section className="bg-[#FAF8F5] py-16 lg:py-24 border-t border-stone-200/60">
@@ -37,8 +36,27 @@ export default async function TrendingProducts() {
           </Link>
         </div>
 
-        {/* Grid of trending products */}
-        <ProductGrid products={trending} />
+        {/* Grid of trending products or empty state */}
+        {trending.length > 0 ? (
+          <ProductGrid products={trending} />
+        ) : (
+          <div className="rounded-2xl border border-[#F4DDD0] bg-white p-10 text-center shadow-2xs">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FAF2EC] text-[#E07A5F]">
+              <PackageOpen className="h-6 w-6" />
+            </div>
+            <h3 className="text-base font-bold text-stone-900">No trending rentals yet</h3>
+            <p className="mt-1 text-xs text-stone-500 max-w-md mx-auto">
+              Approved peer-to-peer listings will appear here as owners publish equipment.
+            </p>
+            <Link
+              href="/list-item"
+              className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#E07A5F] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#CC684E] transition-colors shadow-2xs"
+            >
+              <PlusCircle className="h-4 w-4" />
+              List Your Item
+            </Link>
+          </div>
+        )}
 
         {/* Micro Guarantee Banner */}
         <div className="mt-12 rounded-2xl border border-[#F4DDD0] bg-[#FAF2EC] p-5 sm:p-6">

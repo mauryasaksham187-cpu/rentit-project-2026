@@ -327,10 +327,10 @@ export default function Hero() {
               <div className="absolute inset-0 bg-linear-to-t from-black/40 via-transparent to-transparent" />
               <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between text-white text-xs font-medium">
                 <span className="rounded-full bg-black/60 backdrop-blur-md px-3 py-1">
-                  Canon EOS R5 & RF 24-70mm Kit • Sector 29
+                  Verified Pro Camera &amp; Creator Gear • Gurugram
                 </span>
                 <span className="font-bold text-[#F8DFD2] hidden sm:inline">
-                  ₹2,499 / day
+                  TrustShield Insured
                 </span>
               </div>
             </div>

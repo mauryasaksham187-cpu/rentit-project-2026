@@ -1,7 +1,7 @@
 /**
- * Sample product data for RentIt.
- * Curated real photography, specifications, multi-image galleries,
- * owner profiles, and verified reviews.
+ * LOCAL DEVELOPMENT / TEST FIXTURE ONLY.
+ * Sample product data for RentIt UI prototyping and tests.
+ * Never imported or returned in production routes, marketplace queries, or checkout flows.
  */
 
 export const sampleProducts = [

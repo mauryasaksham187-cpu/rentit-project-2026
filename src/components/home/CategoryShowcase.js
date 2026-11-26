@@ -62,7 +62,9 @@ export default async function CategoryShowcase() {
 
                 {/* Count badge */}
                 <span className="absolute bottom-3 left-3 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold text-stone-900 backdrop-blur-md">
-                  {cat.productCount}+ items
+                  {cat.productCount > 0
+                    ? `${cat.productCount} ${cat.productCount === 1 ? 'listing' : 'listings'}`
+                    : 'Explore category'}
                 </span>
               </div>
 

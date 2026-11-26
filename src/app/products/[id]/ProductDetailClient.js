@@ -94,6 +94,10 @@ export default function ProductDetailClient({ product, relatedProducts = [] }) {
   const minDays = product?.minRentalDays || 1;
   const maxDays = product?.maxRentalDays || 30;
   const ownerId = product?.owner?.id || product?.owner_id;
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    String(product?.id || '').trim()
+  );
+  const isVerifiedLiveListing = Boolean(product?.isLive && product?.available && isUuid);
 
   // ── Local State ──
   const [startDate, setStartDate] = useState('');
@@ -295,6 +299,11 @@ export default function ProductDetailClient({ product, relatedProducts = [] }) {
   // ── Handle Booking Submission ──
   const handleReserve = async () => {
     setSubmitError(null);
+
+    if (!isVerifiedLiveListing) {
+      setSubmitError('This listing is not a verified active listing and cannot be booked.');
+      return;
+    }
 
     // 1. Auth check: Redirect unauthenticated user to login
     if (!currentUser) {
@@ -499,14 +508,18 @@ export default function ProductDetailClient({ product, relatedProducts = [] }) {
             <div className="rounded-3xl border border-stone-200/80 bg-white p-6 shadow-2xs">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
-                  <div className="relative h-14 w-14 overflow-hidden rounded-full border-2 border-[#E07A5F] bg-stone-100">
-                    <Image
-                      src={owner?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}
-                      alt={owner?.name || 'Host'}
-                      fill
-                      className="object-cover"
-                      sizes="56px"
-                    />
+                  <div className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border-2 border-[#E07A5F] bg-[#FAF2EC] text-[#A44C34] font-extrabold text-lg">
+                    {owner?.avatar ? (
+                      <Image
+                        src={owner.avatar}
+                        alt={owner?.name || 'Host'}
+                        fill
+                        className="object-cover"
+                        sizes="56px"
+                      />
+                    ) : (
+                      <span>{(owner?.name || 'H').charAt(0).toUpperCase()}</span>
+                    )}
                   </div>
                   <div>
                     <div className="flex items-center gap-1.5">
@@ -1101,9 +1114,9 @@ export default function ProductDetailClient({ product, relatedProducts = [] }) {
               {!isOwner ? (
                 <button
                   type="button"
-                  disabled={isSubmitting || isRangeOverlapping || isDurationTooShort || isDurationTooLong}
+                  disabled={!isVerifiedLiveListing || isSubmitting || isRangeOverlapping || isDurationTooShort || isDurationTooLong}
                   onClick={handleReserve}
-                  className={`mt-5 w-full rounded-full py-3.5 text-xs sm:text-sm font-bold text-white shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 ${isSubmitting || isRangeOverlapping || isDurationTooShort || isDurationTooLong
+                  className={`mt-5 w-full rounded-full py-3.5 text-xs sm:text-sm font-bold text-white shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 ${!isVerifiedLiveListing || isSubmitting || isRangeOverlapping || isDurationTooShort || isDurationTooLong
                       ? 'bg-stone-300 text-stone-500 cursor-not-allowed shadow-none'
                       : 'bg-[#E07A5F] hover:bg-[#CC684E] active:scale-[0.98]'
                     }`}

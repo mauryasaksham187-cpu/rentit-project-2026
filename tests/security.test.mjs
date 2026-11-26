@@ -1153,3 +1153,31 @@ test('settleDepositForBooking, processAdminPayout, and runCronExpiryAndRefundQue
   assert.equal(insertedLogs[0].action, 'cron.refund_retries_exhausted');
   assert.ok(metadataUpdates[0].payload.metadata.exhausted_alert_sent_at);
 });
+
+test('Production routes and marketplace services never import or expose sampleProducts', () => {
+  const srcRoot = path.resolve(process.cwd(), 'src');
+  const walk = (dir) => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    let files = [];
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        files = files.concat(walk(fullPath));
+      } else if (/\.(js|jsx|mjs|ts|tsx)$/i.test(entry.name)) {
+        files.push(fullPath);
+      }
+    }
+    return files;
+  };
+
+  const sampleFixturePath = path.resolve(srcRoot, 'constants/products.js');
+  for (const filePath of walk(srcRoot)) {
+    if (path.resolve(filePath) === sampleFixturePath) continue;
+    const content = fs.readFileSync(filePath, 'utf8');
+    assert.equal(
+      content.includes('sampleProducts') || content.includes('@/constants/products'),
+      false,
+      `Production file must not reference demo sampleProducts: ${path.relative(process.cwd(), filePath)}`
+    );
+  }
+});

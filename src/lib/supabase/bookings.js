@@ -1,18 +1,20 @@
 import { createClient } from '@/lib/supabase/client';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Fetches confirmed and active booked date ranges for a listing
  * using the secure public RPC function get_listing_booked_dates.
  * Returns an array of objects: [{ start_date: 'YYYY-MM-DD', end_date: 'YYYY-MM-DD' }]
  */
 export async function getListingBookedDates(listingId) {
-  if (!listingId) return [];
+  if (!listingId || !UUID_REGEX.test(String(listingId).trim())) return [];
 
   const supabase = createClient();
 
   try {
     const { data, error } = await supabase.rpc('get_listing_booked_dates', {
-      p_listing_id: listingId,
+      p_listing_id: String(listingId).trim(),
     });
 
     if (error) {
@@ -59,8 +61,9 @@ export async function createBookingRequest({
   }
 
   // 2. Input format validations
-  if (!listingId) {
-    throw new Error('Listing ID is required.');
+  const cleanListingId = typeof listingId === 'string' ? listingId.trim() : '';
+  if (!cleanListingId || !UUID_REGEX.test(cleanListingId)) {
+    throw new Error('This listing is not a verified live rental item and cannot be booked.');
   }
 
   if (!startDate || !endDate) {

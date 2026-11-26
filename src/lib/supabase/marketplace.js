@@ -1,5 +1,4 @@
 import { categories as staticCategories } from '@/constants/categories';
-import { sampleProducts } from '@/constants/products';
 import { createClient } from '@/lib/supabase/client';
 
 /**
@@ -12,28 +11,46 @@ function getSupabase() {
 }
 
 /**
- * Fetches all active categories from public.categories.
- * Falls back to static category definitions if query fails or returns empty.
+ * Fetches all active categories from public.categories with real counts
+ * derived from approved, active listings in public.listings.
  */
 export async function getCategories() {
   try {
     const supabase = await getSupabase();
-    const { data, error } = await supabase
-      .from('categories')
-      .select('*')
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true });
+    const [{ data, error }, { data: activeListings, error: listingsErr }] = await Promise.all([
+      supabase
+        .from('categories')
+        .select('*')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true }),
+      supabase
+        .from('listings')
+        .select('category_id')
+        .eq('status', 'approved')
+        .eq('is_active', true),
+    ]);
 
     if (error || !data || data.length === 0) {
       if (error && process.env.NODE_ENV === 'development') {
         console.warn('Supabase categories query notice:', error.message);
       }
-      return staticCategories;
+      return staticCategories.map((cat) => ({ ...cat, productCount: 0 }));
     }
 
-    // Merge database attributes with frontend layout defaults (images, gradients, icons)
+    const liveCounts = new Map();
+    if (!listingsErr && Array.isArray(activeListings)) {
+      for (const row of activeListings) {
+        if (row.category_id) {
+          liveCounts.set(row.category_id, (liveCounts.get(row.category_id) || 0) + 1);
+        }
+      }
+    }
+
+    // Merge database category metadata with live listing counts and layout defaults
     return data.map((cat, idx) => {
-      const fallback = staticCategories.find((c) => c.slug === cat.slug) || staticCategories[idx % staticCategories.length];
+      const fallback =
+        staticCategories.find((c) => c.slug === cat.slug) ||
+        staticCategories[idx % staticCategories.length];
       return {
         id: cat.id,
         name: cat.name,
@@ -41,19 +58,23 @@ export async function getCategories() {
         icon: cat.icon || fallback?.icon || 'Compass',
         gradient: cat.gradient || fallback?.gradient || 'from-amber-500 to-orange-600',
         description: cat.description || fallback?.description || '',
-        popularItems: Array.isArray(cat.popular_items) && cat.popular_items.length > 0 
-          ? cat.popular_items 
-          : fallback?.popularItems || [],
-        productCount: cat.product_count ?? fallback?.productCount ?? 0,
-        image: cat.image_url || fallback?.image || 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=800&q=80',
+        popularItems:
+          Array.isArray(cat.popular_items) && cat.popular_items.length > 0
+            ? cat.popular_items
+            : fallback?.popularItems || [],
+        productCount: liveCounts.get(cat.id) ?? 0,
+        image:
+          cat.image_url ||
+          fallback?.image ||
+          'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=800&q=80',
         sortOrder: cat.sort_order,
       };
     });
   } catch (err) {
     if (process.env.NODE_ENV === 'development') {
-      console.warn('Error fetching categories from Supabase, using fallback:', err);
+      console.warn('Error fetching categories from Supabase:', err);
     }
-    return staticCategories;
+    return staticCategories.map((cat) => ({ ...cat, productCount: 0 }));
   }
 }
 
@@ -104,7 +125,7 @@ export function mapDatabaseListingToProduct(listing, ownerProfile = null) {
     owner: {
       id: ownerProfile?.id || listing.owner_id,
       name: ownerProfile?.full_name || 'RentIt Verified Host',
-      avatar: ownerProfile?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+      avatar: ownerProfile?.avatar_url || null,
       verified: ownerProfile?.is_verified ?? true,
       superOwner: ownerProfile?.is_super_owner ?? false,
       rating: ownerProfile?.rating ? Number(ownerProfile.rating) : 5.0,
@@ -114,7 +135,9 @@ export function mapDatabaseListingToProduct(listing, ownerProfile = null) {
       joined: 'Member since 2024',
     },
     condition: listing.condition || 'Like New',
-    available: listing.is_active && listing.status === 'approved',
+    status: listing.status,
+    isActive: Boolean(listing.is_active),
+    available: Boolean(listing.is_active && listing.status === 'approved'),
     featured: true,
     trending: true,
     minRentalDays: listing.min_rental_days || 1,
@@ -126,7 +149,7 @@ export function mapDatabaseListingToProduct(listing, ownerProfile = null) {
     specs: typeof listing.specs === 'object' && listing.specs !== null ? listing.specs : {},
     boxContents: Array.isArray(listing.box_contents) ? listing.box_contents : [],
     reviews: [],
-    isLive: true,
+    isLive: Boolean(listing.is_active && listing.status === 'approved'),
   };
 }
 
@@ -134,12 +157,12 @@ export function mapDatabaseListingToProduct(listing, ownerProfile = null) {
  * Fetches all publicly active and approved listings from public.listings.
  * Strictly adheres to RLS: status = 'approved' AND is_active = true.
  * Fetches public owner profiles from public.public_profiles to protect private info.
- * Falls back to sampleProducts if the database has 0 listings or if request fails.
+ * Never returns hardcoded demo/sample products.
  */
 export async function getPublicListings() {
   try {
     const supabase = await getSupabase();
-    
+
     // 1. Fetch approved and active listings with joined categories and images
     const { data: listings, error } = await supabase
       .from('listings')
@@ -154,18 +177,24 @@ export async function getPublicListings() {
 
     if (error) {
       if (process.env.NODE_ENV === 'development') {
-        console.warn('Supabase listings query notice, using fallback:', error.message);
+        console.warn('Supabase listings query notice:', error.message);
       }
-      return sampleProducts;
+      return [];
     }
 
     if (!listings || listings.length === 0) {
-      // Database has 0 approved listings; return curated sampleProducts so marketplace is never broken
-      return sampleProducts;
+      return [];
+    }
+
+    const approvedActive = listings.filter(
+      (l) => l.status === 'approved' && l.is_active === true
+    );
+    if (approvedActive.length === 0) {
+      return [];
     }
 
     // 2. Fetch public owner profiles safely (hiding private email, phone, role)
-    const ownerIds = [...new Set(listings.map((l) => l.owner_id).filter(Boolean))];
+    const ownerIds = [...new Set(approvedActive.map((l) => l.owner_id).filter(Boolean))];
     let ownerProfilesMap = new Map();
 
     if (ownerIds.length > 0) {
@@ -184,12 +213,14 @@ export async function getPublicListings() {
     }
 
     // 3. Map database rows to UI Product interface
-    return listings.map((l) => mapDatabaseListingToProduct(l, ownerProfilesMap.get(l.owner_id)));
+    return approvedActive.map((l) =>
+      mapDatabaseListingToProduct(l, ownerProfilesMap.get(l.owner_id))
+    );
   } catch (err) {
     if (process.env.NODE_ENV === 'development') {
-      console.warn('Error fetching listings from Supabase, using sample fallback:', err);
+      console.warn('Error fetching listings from Supabase:', err);
     }
-    return sampleProducts;
+    return [];
   }
 }
 
@@ -199,6 +230,10 @@ export async function getPublicListings() {
  */
 export async function getListingBySlugOrId(slugOrId) {
   try {
+    if (!slugOrId || typeof slugOrId !== 'string') {
+      return null;
+    }
+
     const supabase = await getSupabase();
 
     // UUID regex check
@@ -222,7 +257,7 @@ export async function getListingBySlugOrId(slugOrId) {
 
     const { data: listing, error } = await query.maybeSingle();
 
-    if (error || !listing) {
+    if (error || !listing || listing.status !== 'approved' || listing.is_active !== true) {
       return null;
     }
 
@@ -247,7 +282,7 @@ export async function getListingBySlugOrId(slugOrId) {
 }
 
 /**
- * Fetches related listings from the same category.
+ * Fetches related approved listings from the same category.
  */
 export async function getRelatedListings(currentId, categorySlug, limit = 4) {
   try {
@@ -256,8 +291,6 @@ export async function getRelatedListings(currentId, categorySlug, limit = 4) {
       .filter((p) => p.id !== currentId && p.category === categorySlug)
       .slice(0, limit);
   } catch {
-    return sampleProducts
-      .filter((p) => p.id !== currentId && p.category === categorySlug)
-      .slice(0, limit);
+    return [];
   }
 }

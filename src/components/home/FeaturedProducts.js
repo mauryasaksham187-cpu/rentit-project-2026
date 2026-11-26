@@ -3,9 +3,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowRight, Flame, MapPin, Search, RotateCcw } from 'lucide-react';
+import { ArrowRight, Flame, MapPin, Search, RotateCcw, PlusCircle, PackageOpen } from 'lucide-react';
 import ProductGrid from '@/components/product/ProductGrid';
-import { sampleProducts } from '@/constants/products';
 import { matchesLocation } from '@/constants/config';
 import { getPublicListings } from '@/lib/supabase/marketplace';
 
@@ -13,18 +12,26 @@ export default function FeaturedProducts() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [products, setProducts] = useState(sampleProducts);
+  const [products, setProducts] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
     async function loadListings() {
       try {
         const liveItems = await getPublicListings();
-        if (isMounted && liveItems && liveItems.length > 0) {
-          setProducts(liveItems);
+        if (isMounted) {
+          setProducts(Array.isArray(liveItems) ? liveItems : []);
         }
       } catch (err) {
-        console.warn('FeaturedProducts live listing fetch error, fallback maintained:', err);
+        console.warn('FeaturedProducts live listing fetch error:', err);
+        if (isMounted) {
+          setProducts([]);
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     }
     loadListings();
@@ -68,7 +75,7 @@ export default function FeaturedProducts() {
     router.push('/', { scroll: false });
   };
 
-  // Controlled, deterministic filtering logic matching live/sample data
+  // Controlled, deterministic filtering logic strictly over approved live DB listings
   const filtered = useMemo(() => {
     return products.filter((product) => {
       // 1. Location filter
@@ -103,7 +110,7 @@ export default function FeaturedProducts() {
 
       return true;
     });
-  }, [urlLoc, urlQ, selectedTab]);
+  }, [products, urlLoc, urlQ, selectedTab]);
 
   const isLocationActive = urlLoc && urlLoc !== 'All Gurugram';
   const hasActiveFilters = isLocationActive || urlQ.trim() || selectedTab !== 'all';
@@ -197,9 +204,55 @@ export default function FeaturedProducts() {
           </div>
         )}
 
-        {/* Product Cards Grid OR Meaningful Empty State */}
-        {filtered.length > 0 ? (
+        {/* Loading Skeleton, Product Cards Grid, OR Meaningful Empty State */}
+        {isLoading ? (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="rounded-2xl border border-[#F4DDD0]/80 bg-white p-3 shadow-2xs animate-pulse"
+              >
+                <div className="aspect-[4/3] w-full rounded-xl bg-stone-100" />
+                <div className="pt-3 pb-1 px-1 space-y-2.5">
+                  <div className="h-3 w-1/2 rounded bg-stone-100" />
+                  <div className="h-4 w-3/4 rounded bg-stone-200" />
+                  <div className="h-3 w-1/3 rounded bg-stone-100" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : filtered.length > 0 ? (
           <ProductGrid products={filtered} />
+        ) : products.length === 0 ? (
+          <div className="rounded-3xl border border-[#F4DDD0] bg-white p-10 sm:p-14 text-center max-w-lg mx-auto shadow-2xs">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FAF2EC] text-[#E07A5F] mb-4">
+              <PackageOpen className="h-7 w-7" />
+            </div>
+
+            <h3 className="text-lg font-bold text-[#231C18]">
+              No live listings available yet
+            </h3>
+
+            <p className="mt-2 text-xs sm:text-sm text-[#5C4D44] leading-relaxed">
+              Verified community rentals in Gurugram will appear here once approved. Own a camera, laptop, drone, or console? Be among the first hosts on RentIt.
+            </p>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/list-item"
+                className="inline-flex items-center gap-2 rounded-full bg-[#E07A5F] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#CC684E] transition-all shadow-xs"
+              >
+                <PlusCircle className="h-4 w-4" />
+                List Your Item
+              </Link>
+              <Link
+                href="/#how-it-works"
+                className="rounded-full border border-[#F4DDD0] bg-white px-5 py-2.5 text-xs font-bold text-[#5C4D44] hover:bg-stone-50 transition-all"
+              >
+                How Hosting Works
+              </Link>
+            </div>
+          </div>
         ) : (
           <div className="rounded-3xl border border-[#F4DDD0] bg-white p-10 sm:p-14 text-center max-w-lg mx-auto shadow-2xs">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FAF2EC] text-[#E07A5F] mb-4">
@@ -220,7 +273,7 @@ export default function FeaturedProducts() {
                 onClick={handleClearLocation}
                 className="rounded-full bg-[#E07A5F] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#CC684E] transition-all cursor-pointer shadow-xs"
               >
-                View All Gurugram Gear ({products.length} items)
+                View All Gurugram Gear ({products.length} {products.length === 1 ? 'item' : 'items'})
               </button>
               <button
                 type="button"

@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import ProductGrid from '@/components/product/ProductGrid';
 import CategoryIcon from '@/components/ui/CategoryIcon';
-import { sampleProducts } from '@/constants/products';
 import { categories as staticCategories } from '@/constants/categories';
 import { getCategories, getPublicListings } from '@/lib/supabase/marketplace';
 import {
@@ -29,9 +28,12 @@ function ProductsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  // Live database state with fallback defaults
-  const [categories, setCategories] = useState(staticCategories);
-  const [products, setProducts] = useState(sampleProducts);
+  // Live database state (never seeded with fictional demo products)
+  const [categories, setCategories] = useState(() =>
+    staticCategories.map((cat) => ({ ...cat, productCount: 0 }))
+  );
+  const [products, setProducts] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
@@ -43,10 +45,17 @@ function ProductsContent() {
         ]);
         if (isMounted) {
           if (cats && cats.length > 0) setCategories(cats);
-          if (items && items.length > 0) setProducts(items);
+          setProducts(Array.isArray(items) ? items : []);
         }
       } catch (err) {
-        console.warn('Failed to fetch live catalog from Supabase, preserving fallback:', err);
+        console.warn('Failed to fetch live catalog from Supabase:', err);
+        if (isMounted) {
+          setProducts([]);
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     }
     fetchCatalogData();
@@ -494,11 +503,36 @@ function ProductsContent() {
               </span>
             </div>
 
-            {/* Product Grid */}
-            <ProductGrid
-              products={filteredProducts}
-              emptyMessage="No rental listings matched your active filters. Try broadening your price range or clearing search keywords."
-            />
+            {/* Loading Skeleton or Product Grid */}
+            {isLoading ? (
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-[#F4DDD0]/80 bg-white p-3 shadow-2xs animate-pulse"
+                  >
+                    <div className="aspect-[4/3] w-full rounded-xl bg-stone-100" />
+                    <div className="pt-3 pb-1 px-1 space-y-2.5">
+                      <div className="h-3 w-1/2 rounded bg-stone-100" />
+                      <div className="h-4 w-3/4 rounded bg-stone-200" />
+                      <div className="h-3 w-1/3 rounded bg-stone-100" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <ProductGrid
+                products={filteredProducts}
+                emptyTitle={products.length === 0 ? 'No live listings available yet' : 'No rental items found'}
+                emptyMessage={
+                  products.length === 0
+                    ? 'Be the first to list your verified equipment on RentIt and start earning.'
+                    : 'No rental listings matched your active filters. Try broadening your price range or clearing search keywords.'
+                }
+                emptyActionHref="/list-item"
+                emptyActionLabel="List Your Item"
+              />
+            )}
           </main>
         </div>
       </div>
