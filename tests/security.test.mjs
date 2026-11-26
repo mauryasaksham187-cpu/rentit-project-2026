@@ -1181,3 +1181,15 @@ test('Production routes and marketplace services never import or expose samplePr
     );
   }
 });
+
+test('Renter and owner dashboard queries do not select unmigrated 007 columns against 001-006 schema', () => {
+  const bookingsHelper = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/lib/supabase/bookings.js'),
+    'utf8'
+  );
+  const codeWithoutComments = bookingsHelper
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
+  assert.equal(codeWithoutComments.includes('allocation_status'), false);
+  assert.equal(codeWithoutComments.includes('payment_expires_at'), false);
+});

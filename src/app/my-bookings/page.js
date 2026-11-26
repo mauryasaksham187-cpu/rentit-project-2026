@@ -821,7 +821,9 @@ function MyBookingsContent() {
                         <span>
                           {isPaymentExpired
                             ? 'Payment window has expired. This reservation hold will be released shortly.'
-                            : `Host accepted! Complete Razorpay payment before ${new Date(b.payment_expires_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} to confirm booking.`}
+                            : b.payment_expires_at
+                              ? `Host accepted! Complete Razorpay payment before ${new Date(b.payment_expires_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} to confirm booking.`
+                              : 'Host accepted! Complete Razorpay payment to confirm booking.'}
                         </span>
                       </div>
                     </div>

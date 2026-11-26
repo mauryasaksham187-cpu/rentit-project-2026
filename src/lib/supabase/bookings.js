@@ -189,7 +189,13 @@ export async function createBookingRequest({
  * Fetches all rental bookings made by the authenticated user (Renter View).
  * Includes listing details and host public profile.
  */
-export async function getRenterBookings() {
+async function fetchParticipantBookings({
+  filterColumn,
+  authErrorMessage,
+  loadErrorPrefix,
+  counterpartyRelation,
+  includeCancellationPolicy = false,
+}) {
   const supabase = createClient();
 
   const {
@@ -198,9 +204,22 @@ export async function getRenterBookings() {
   } = await supabase.auth.getUser();
 
   if (authError || !user) {
-    throw new Error('Authentication required to view your bookings.');
+    throw new Error(authErrorMessage);
   }
 
+  const listingFields = [
+    'id',
+    'title',
+    'slug',
+    'primary_image_url',
+    'area',
+    'city',
+    'condition',
+    ...(includeCancellationPolicy ? ['cancellation_policy'] : []),
+    'category:categories (id, name, slug)',
+  ].join(',\n        ');
+
+  // Select strictly pre-007 schema columns guaranteed to exist across migrations 001-006
   const { data, error } = await supabase
     .from('bookings')
     .select(`
@@ -218,7 +237,6 @@ export async function getRenterBookings() {
       security_deposit,
       total_amount,
       status,
-      payment_expires_at,
       deposit_status,
       cancellation_reason,
       cancelled_at,
@@ -228,21 +246,12 @@ export async function getRenterBookings() {
       payments (
         id,
         status,
-        allocation_status,
         paid_at
       ),
       listing:listings (
-        id,
-        title,
-        slug,
-        primary_image_url,
-        area,
-        city,
-        condition,
-        cancellation_policy,
-        category:categories (id, name, slug)
+        ${listingFields}
       ),
-      owner:profiles!bookings_owner_id_fkey (
+      ${counterpartyRelation} (
         id,
         full_name,
         avatar_url,
@@ -252,15 +261,29 @@ export async function getRenterBookings() {
         review_count
       )
     `)
-    .eq('renter_id', user.id)
+    .eq(filterColumn, user.id)
     .order('created_at', { ascending: false });
 
   if (error) {
-    console.error('Error fetching renter bookings:', error);
-    throw new Error(`Failed to load your bookings: ${error.message}`);
+    console.error(`${loadErrorPrefix}:`, error);
+    throw new Error(`${loadErrorPrefix}: ${error.message}`);
   }
 
   return data || [];
+}
+
+/**
+ * Fetches all rental bookings made by the authenticated user (Renter View).
+ * Includes listing details and host public profile.
+ */
+export async function getRenterBookings() {
+  return fetchParticipantBookings({
+    filterColumn: 'renter_id',
+    authErrorMessage: 'Authentication required to view your bookings.',
+    loadErrorPrefix: 'Failed to load your bookings',
+    counterpartyRelation: 'owner:profiles!bookings_owner_id_fkey',
+    includeCancellationPolicy: true,
+  });
 }
 
 /**
@@ -268,76 +291,13 @@ export async function getRenterBookings() {
  * Includes listing details and renter public profile.
  */
 export async function getOwnerBookings() {
-  const supabase = createClient();
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    throw new Error('Authentication required to view equipment rentals.');
-  }
-
-  const { data, error } = await supabase
-    .from('bookings')
-    .select(`
-      id,
-      booking_number,
-      listing_id,
-      start_date,
-      end_date,
-      rental_days,
-      handover_method,
-      delivery_fee,
-      daily_rate,
-      rental_amount,
-      platform_fee,
-      security_deposit,
-      total_amount,
-      status,
-      payment_expires_at,
-      deposit_status,
-      cancellation_reason,
-      cancelled_at,
-      handover_notes,
-      return_notes,
-      created_at,
-      payments (
-        id,
-        status,
-        allocation_status,
-        paid_at
-      ),
-      listing:listings (
-        id,
-        title,
-        slug,
-        primary_image_url,
-        area,
-        city,
-        condition,
-        category:categories (id, name, slug)
-      ),
-      renter:profiles!bookings_renter_id_fkey (
-        id,
-        full_name,
-        avatar_url,
-        location_area,
-        location_city,
-        rating,
-        review_count
-      )
-    `)
-    .eq('owner_id', user.id)
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    console.error('Error fetching owner bookings:', error);
-    throw new Error(`Failed to load rental orders: ${error.message}`);
-  }
-
-  return data || [];
+  return fetchParticipantBookings({
+    filterColumn: 'owner_id',
+    authErrorMessage: 'Authentication required to view equipment rentals.',
+    loadErrorPrefix: 'Failed to load rental orders',
+    counterpartyRelation: 'renter:profiles!bookings_renter_id_fkey',
+    includeCancellationPolicy: false,
+  });
 }
 
 /**
